@@ -1,0 +1,19 @@
+{
+  "policy": {
+    "description": "Apaga índices de alertas e arquivos do Wazuh com mais de 90 dias",
+    "default_state": "ativo",
+    "states": [
+      {
+        "name": "ativo",
+        "actions": [],
+        "transitions": [{ "state_name": "apagar", "conditions": { "min_index_age": "90d" } }]
+      },
+      {
+        "name": "apagar",
+        "actions": [{ "retry": { "count": 3, "backoff": "exponential", "delay": "1m" }, "delete": {} }],
+        "transitions": []
+      }
+    ],
+    "ism_template": [{ "index_patterns": ["wazuh-alerts-*", "wazuh-archives-*"], "priority": 100 }]
+  }
+}

@@ -1,0 +1,4 @@
+# /etc/cron.d/soc-retencao-logs
+# Os índices (busca no painel) ficam 90 dias (política ISM). Os arquivos compactados brutos
+# do Wazuh ficam 1 ano, para investigação e auditoria.
+0 3 * * * root find /var/ossec/logs/alerts /var/ossec/logs/archives -name "*.gz" -mtime +365 -delete

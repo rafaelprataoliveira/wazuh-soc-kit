@@ -1,0 +1,449 @@
+<!--
+  Regras de detecção do Wazuh SOC Kit
+  Copiar para: /var/ossec/etc/rules/soc_rules.xml   (dono root:wazuh, permissão 660)
+  Testar com:  /var/ossec/bin/wazuh-logtest -v
+  Aplicar com: systemctl restart wazuh-manager
+
+  Faixa de IDs: 100100-100599 (faixa custom do Wazuh: 100000-120000)
+  Regras-pai conferidas no ruleset oficial do Wazuh 4.14.
+  Nível >= 10 vai para a Central (integração custom-central-soc) e gera notificação.
+
+  TROCAR antes de usar: 10.0.0.0/8 = rede interna (regras 100442 e 100500).
+-->
+
+<!-- ===================================================== LINUX / SSH -->
+<group name="soc,linux,">
+
+  <!-- Login bem-sucedido do MESMO IP que acabou de fazer força bruta = provável invasão.
+       authentication_failures é o grupo das regras de força bruta (5712, 5720, 5763, 5551...). -->
+  <rule id="100100" level="14" timeframe="600">
+    <if_group>authentication_success</if_group>
+    <if_matched_group>authentication_failures</if_matched_group>
+    <same_srcip />
+    <description>SOC: login com SUCESSO vindo de um IP que fazia força bruta ($(srcip)) - possível invasão</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1078</id>
+    </mitre>
+    <group>soc_invasao,authentication_success,</group>
+  </rule>
+
+  <!-- 5902 = "New user added to the system" -->
+  <rule id="100101" level="10">
+    <if_sid>5902</if_sid>
+    <description>SOC: novo usuário criado em servidor Linux</description>
+    <mitre>
+      <id>T1136.001</id>
+    </mitre>
+    <group>soc_persistencia,</group>
+  </rule>
+
+  <rule id="100102" level="15">
+    <if_sid>5902</if_sid>
+    <match>UID=0,</match>
+    <description>SOC: usuário criado com UID 0 (equivalente a root) - backdoor provável</description>
+    <mitre>
+      <id>T1136.001</id>
+      <id>T1078.003</id>
+    </mitre>
+    <group>soc_persistencia,soc_invasao,</group>
+  </rule>
+
+  <!-- 5402 = sudo para root com sucesso, 5407 = sudo com sucesso,
+       5403 = primeira vez que o usuário usa sudo (o caso típico de um invasor) -->
+  <rule id="100103" level="12">
+    <if_sid>5402, 5403, 5407</if_sid>
+    <match>wget |curl |/tmp/|/dev/shm/|base64 |nc |ncat |chmod +x|python -c|bash -i</match>
+    <description>SOC: sudo executou download/arquivo temporário/shell suspeito</description>
+    <mitre>
+      <id>T1105</id>
+      <id>T1059.004</id>
+    </mitre>
+    <group>soc_execucao,</group>
+  </rule>
+
+  <!-- 550 = checksum alterado, 554 = arquivo adicionado (monitoramento de integridade) -->
+  <rule id="100104" level="12">
+    <if_sid>550, 554</if_sid>
+    <field name="syscheck.path">authorized_keys</field>
+    <description>SOC: chave SSH adicionada/alterada em authorized_keys ($(syscheck.path))</description>
+    <mitre>
+      <id>T1098.004</id>
+    </mitre>
+    <group>soc_persistencia,</group>
+  </rule>
+
+</group>
+
+<!-- ===================================================== WINDOWS / ACTIVE DIRECTORY -->
+<group name="soc,windows,">
+
+  <!-- 60141 (4728), 60144 (4732), 60151 (4756): membro adicionado a grupo de segurança.
+       Nesses eventos, targetUserName é o NOME DO GRUPO (nomes em inglês e em português). -->
+  <rule id="100200" level="13">
+    <if_sid>60141, 60144, 60151</if_sid>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)^(Domain Admins|Enterprise Admins|Schema Admins|Administrators|Administradores|Admins\. do dom.nio|Administradores de empresa|Account Operators|Backup Operators|DnsAdmins)$</field>
+    <description>SOC: $(win.eventdata.memberName) adicionado ao grupo privilegiado $(win.eventdata.targetUserName) por $(win.eventdata.subjectUserName)</description>
+    <mitre>
+      <id>T1098</id>
+      <id>T1078.002</id>
+    </mitre>
+    <group>soc_privilegio,</group>
+  </rule>
+
+  <!-- 60109 = conta criada ou habilitada (4720/4722) -->
+  <rule id="100201" level="10">
+    <if_sid>60109</if_sid>
+    <description>SOC: conta do AD criada/reabilitada: $(win.eventdata.targetUserName) por $(win.eventdata.subjectUserName)</description>
+    <mitre>
+      <id>T1136.002</id>
+    </mitre>
+    <group>soc_persistencia,</group>
+  </rule>
+
+  <!-- 60117 = log de auditoria apagado (1102) -->
+  <rule id="100202" level="15">
+    <if_sid>60117</if_sid>
+    <description>SOC: LOG DE SEGURANÇA DO WINDOWS APAGADO em $(win.system.computer) - sinal clássico de invasor</description>
+    <mitre>
+      <id>T1070.001</id>
+    </mitre>
+    <group>soc_invasao,soc_evasao,</group>
+  </rule>
+
+  <!-- 60112 = política de auditoria alterada (4719) -->
+  <rule id="100203" level="12">
+    <if_sid>60112</if_sid>
+    <description>SOC: política de auditoria do Windows alterada em $(win.system.computer)</description>
+    <mitre>
+      <id>T1562.002</id>
+    </mitre>
+    <group>soc_evasao,</group>
+  </rule>
+
+  <!-- 60115 = conta bloqueada por muitas senhas erradas (4740) -->
+  <rule id="100204" level="10">
+    <if_sid>60115</if_sid>
+    <description>SOC: conta $(win.eventdata.targetUserName) bloqueada por excesso de senhas erradas</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>soc_credenciais,</group>
+  </rule>
+
+  <!-- VOLUME: num DC, logoffs (4634) e acessos às pastas de rotina (5140) somam milhares por hora,
+       sem valor de detecção. Os logons (4624) continuam registrados para investigação. -->
+  <rule id="100206" level="0">
+    <if_sid>60137</if_sid>
+    <description>SOC: logoff do Windows (rotina, não registrado)</description>
+  </rule>
+
+  <rule id="100207" level="0">
+    <if_sid>67017</if_sid>
+    <field name="win.eventdata.shareName" type="pcre2">(?i)\\(IPC\$|SYSVOL|NETLOGON)$</field>
+    <description>SOC: acesso a pasta de rotina do DC ($(win.eventdata.shareName))</description>
+  </rule>
+
+  <!-- Exceções estreitas (ruído conhecido que a TI decidiu aceitar): ver docs/04-calibracao.md.
+       Sempre amarrar conta + origem + código de erro, nunca silenciar a regra inteira. -->
+
+</group>
+
+<!-- ===================================================== SONICWALL (SonicOS 7, syslog formato Default)
+     Usa o decoder de wazuh/decoders/soc_decoders.xml (substitui o nativo).
+     Regras nativas: 0080-sonicwall_rules.xml (4800-4851). O status decodificado é o pri= do log.
+     m=14 = "Web site access denied" (Content Filter). Costuma ser ~99% do volume (milhares/minuto):
+     sem o 100400 ele vira alerta 4803 e dispara a 4851 (nível 10) o tempo todo. -->
+<group name="soc,sonicwall,">
+
+  <rule id="100400" level="0">
+    <if_sid>4803</if_sid>
+    <match> m=14 </match>
+    <description>SOC SonicWall: site bloqueado pelo filtro de conteúdo (rotina, não gera alerta)</description>
+  </rule>
+
+  <!-- Bloqueio de categoria perigosa: máquina infectada ou alguém clicou em phishing -->
+  <rule id="100401" level="9">
+    <if_sid>100400</if_sid>
+    <regex type="pcre2">Category="[^"]*(?i:malic|phish|botnet|spyware|malware|proxy avoid|hacking|fraud)</regex>
+    <description>SOC SonicWall: $(srcip) tentou acessar $(dstname) ($(Category)) - bloqueado</description>
+    <mitre>
+      <id>T1566.002</id>
+      <id>T1071.001</id>
+    </mitre>
+    <group>soc_phishing,soc_malware,</group>
+  </rule>
+
+  <!-- iCloud Private Relay (iPhone/Mac) cai em "Proxy Avoidance", mas é o aparelho tentando a toda hora,
+       não malware. Fica de fora para não disparar a 100402. -->
+  <rule id="100403" level="0">
+    <if_sid>100401</if_sid>
+    <match>dstname=mask.icloud.com |dstname=mask-h2.icloud.com |dstname=mask-api.icloud.com </match>
+    <description>SOC SonicWall: iCloud Private Relay bloqueado (aparelho Apple, rotina)</description>
+  </rule>
+
+  <!-- A mesma máquina insistindo em site perigoso = provável malware tentando falar com o servidor dele -->
+  <rule id="100402" level="12" frequency="5" timeframe="600" ignore="1800">
+    <if_matched_sid>100401</if_matched_sid>
+    <same_srcip />
+    <description>SOC SonicWall: $(srcip) insistindo em sites perigosos (5+ em 10 min) - verificar a máquina</description>
+    <mitre>
+      <id>T1071.001</id>
+    </mitre>
+    <group>soc_malware,</group>
+  </rule>
+
+  <!-- ===== LOGINS NO SONICWALL
+       No SonicWall (Device > Log > Settings), os eventos 29, 199, 235, 236, 238, 246 e 1585 precisam
+       subir de "inform" para "warning" para sair no syslog (33, 237 e 1080 já são "alert").
+       pri=4 cai na 4804 (nível 3); pri=1 cai na 4801 (nível 8, "critical"). As regras abaixo
+       substituem essas, para não contarem na 4850 ("muitos warnings") nem virarem "critical" à toa. -->
+
+  <!-- m=29 Administrator login allowed -->
+  <rule id="100410" level="3">
+    <if_sid>4804, 4801</if_sid>
+    <match> m=29 msg=</match>
+    <description>SOC SonicWall: login de administrador $(srcuser) a partir de $(srcip)</description>
+    <group>soc_firewall_admin,authentication_success,</group>
+  </rule>
+
+  <!-- m=235 admin pela VPN; m=199 admin pela CLI/SSH -->
+  <rule id="100413" level="11">
+    <if_sid>4804, 4801</if_sid>
+    <match> m=235 msg=| m=199 msg=</match>
+    <description>SOC SonicWall: login de administrador pela VPN ou CLI: $(srcuser) de $(srcip)</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+    <group>soc_firewall_admin,authentication_success,</group>
+  </rule>
+
+  <!-- m=236 admin direto pela internet (WAN) -->
+  <rule id="100414" level="13">
+    <if_sid>4804, 4801</if_sid>
+    <match> m=236 msg=</match>
+    <description>SOC SonicWall: login de ADMINISTRADOR PELA INTERNET (WAN): $(srcuser) de $(srcip) - a administração não deveria estar exposta</description>
+    <mitre>
+      <id>T1133</id>
+      <id>T1078</id>
+    </mitre>
+    <group>soc_firewall_admin,soc_invasao,authentication_success,</group>
+  </rule>
+
+  <!-- m=1080 SSL VPN login, m=237 User VPN login, m=238 User WAN login: rotina, mas fica registrado -->
+  <rule id="100420" level="4">
+    <if_sid>4804, 4801</if_sid>
+    <match> m=1080 msg=| m=237 msg=| m=238 msg=</match>
+    <description>SOC SonicWall: login na VPN: $(srcuser) de $(srcip)</description>
+    <group>soc_vpn,authentication_success,</group>
+  </rule>
+
+  <rule id="100422" level="9">
+    <if_sid>100420</if_sid>
+    <time>11 pm - 5 am</time>
+    <description>SOC SonicWall: login na VPN de madrugada: $(srcuser) de $(srcip)</description>
+    <group>soc_vpn,</group>
+  </rule>
+
+  <!-- m=1585 User Login Denied, m=33 Unknown User Login Attempt, m=246 login de local não permitido -->
+  <rule id="100430" level="5">
+    <if_sid>4804, 4801</if_sid>
+    <match> m=1585 msg=| m=33 msg=| m=246 msg=</match>
+    <description>SOC SonicWall: login negado: $(srcuser) de $(srcip)</description>
+    <group>soc_vpn,authentication_failed,</group>
+  </rule>
+
+  <rule id="100431" level="12" frequency="8" timeframe="300" ignore="900">
+    <if_matched_sid>100430</if_matched_sid>
+    <same_srcip />
+    <description>SOC SonicWall: força bruta na VPN/firewall: 8+ logins negados de $(srcip) em 5 min</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>soc_credenciais,authentication_failures,</group>
+  </rule>
+
+  <!-- ===== ALTERAÇÃO DE CONFIGURAÇÃO NO SONICWALL (eventos 1382, 1383 e 1432 subir para "warning").
+       Formato: msg="Configuration succeeded: '<item>' , <grupo>, changed from [x], changed to [y]"
+                oldValue= newValue= usr= src= grpName= sess= userMode=
+       Um único Accept gera vários eventos (um por item alterado). -->
+  <rule id="100440" level="8">
+    <if_sid>4804, 4801</if_sid>
+    <match> m=1382 msg=| m=1432 msg=</match>
+    <description>SOC SonicWall: configuração alterada por $(srcuser) de $(srcip): $(action)</description>
+    <mitre>
+      <id>T1562.004</id>
+    </mitre>
+    <group>soc_firewall_config,</group>
+  </rule>
+
+  <!-- TROCAR 10.0.0.0/8 pela rede interna -->
+  <rule id="100442" level="12">
+    <if_sid>100440</if_sid>
+    <srcip negate="yes">10.0.0.0/8</srcip>
+    <description>SOC SonicWall: configuração alterada de FORA da rede interna ($(srcip)) por $(srcuser): $(action)</description>
+    <mitre>
+      <id>T1562.004</id>
+      <id>T1133</id>
+    </mitre>
+    <group>soc_firewall_config,soc_invasao,</group>
+  </rule>
+
+  <!-- Itens sensíveis: usuários/admins, regras de acesso, NAT, VPN e serviços de segurança -->
+  <rule id="100443" level="10">
+    <if_sid>100440</if_sid>
+    <regex type="pcre2">grpName="[^"]*(?i:user|admin|access rule|nat polic|vpn|gateway anti|intrusion|content filter|cfs|botnet|geo-ip|geoip)</regex>
+    <description>SOC SonicWall: alteração SENSÍVEL no firewall por $(srcuser) de $(srcip): $(action)</description>
+    <mitre>
+      <id>T1562.004</id>
+    </mitre>
+    <group>soc_firewall_config,</group>
+  </rule>
+
+  <rule id="100444" level="10">
+    <if_sid>100440</if_sid>
+    <time>8 pm - 7 am</time>
+    <description>SOC SonicWall: configuração alterada FORA DO HORÁRIO por $(srcuser) de $(srcip): $(action)</description>
+    <group>soc_firewall_config,</group>
+  </rule>
+
+  <rule id="100445" level="10">
+    <if_sid>100440</if_sid>
+    <weekday>weekends</weekday>
+    <description>SOC SonicWall: configuração alterada no FIM DE SEMANA por $(srcuser) de $(srcip): $(action)</description>
+    <group>soc_firewall_config,</group>
+  </rule>
+
+  <rule id="100446" level="6">
+    <if_sid>4804, 4801</if_sid>
+    <match> m=1383 msg=</match>
+    <description>SOC SonicWall: alteração de configuração FALHOU ($(srcuser) de $(srcip)): $(action)</description>
+    <group>soc_firewall_config,</group>
+  </rule>
+
+</group>
+
+<!-- ===================================================== PROXMOX VE
+     Regras nativas: 0495-proxmox-ve_rules.xml (87200 pvedaemon, 87201 falha de login, 87202 força bruta,
+     87203 login OK). Os nós mandam o journald (sshd, sudo, pvedaemon, vzdump...) e o
+     /var/log/pveproxy/access.log (decoder web-accesslog, regras 311xx). Ver wazuh/shared/proxmox/agent.conf. -->
+<group name="soc,proxmox,">
+
+  <!-- Login no Proxmox que falhou vindo de FORA da rede interna (TROCAR o regex pela sua faixa) -->
+  <rule id="100500" level="12">
+    <if_sid>87201</if_sid>
+    <regex type="pcre2" negate="yes">rhost=(::ffff:)?10\.</regex>
+    <description>SOC Proxmox: tentativa de login vinda de FORA da rede interna ($(srcip), usuário $(dstuser))</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1133</id>
+    </mitre>
+    <group>soc_proxmox,soc_credenciais,</group>
+  </rule>
+
+  <!-- VM ou container APAGADO -->
+  <rule id="100501" level="10">
+    <if_sid>87200</if_sid>
+    <match>:qmdestroy:|:vzdestroy:</match>
+    <description>SOC Proxmox: VM/container APAGADO no $(hostname) (ver full_log: ID da VM e usuário)</description>
+    <mitre>
+      <id>T1485</id>
+    </mitre>
+    <group>soc_proxmox,soc_impacto,</group>
+  </rule>
+
+  <!-- Backup com erro (vzdump) -->
+  <rule id="100502" level="10">
+    <program_name>^vzdump$</program_name>
+    <match>ERROR: |finished with errors|Backup job failed</match>
+    <description>SOC Proxmox: BACKUP COM ERRO no $(hostname)</description>
+    <mitre>
+      <id>T1490</id>
+    </mitre>
+    <group>soc_proxmox,soc_backup,</group>
+  </rule>
+
+  <!-- Alteração de usuários, permissões, 2FA ou métodos de login pela API/tela web -->
+  <rule id="100503" level="10">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">"(POST|PUT|DELETE) /api2/json/access/(users|acl|roles|groups|tfa|domains|password|openid)</regex>
+    <description>SOC Proxmox: alteração de usuário/permissão/2FA: $(url) (de $(srcip))</description>
+    <mitre>
+      <id>T1098</id>
+    </mitre>
+    <group>soc_proxmox,soc_privilegio,</group>
+  </rule>
+
+  <!-- Ruído: a tela do Proxmox pergunta o IP das VMs sem QEMU guest agent e recebe 500 -->
+  <rule id="100509" level="0">
+    <if_sid>31120, 31121, 31122</if_sid>
+    <url>/agent/network-get-interfaces</url>
+    <description>SOC Proxmox: VM sem QEMU guest agent (rotina)</description>
+  </rule>
+
+</group>
+
+<!-- ===================================================== EVENTOS DOS MÓDULOS DA CENTRAL
+     Os módulos (auditor de e-mail, monitor de domínios) gravam JSON em
+     /var/log/central-soc/events.json, lido pelo Wazuh com log_format json.
+     Campos: soc_module, soc_event, soc_target, soc_detail -->
+<group name="soc,central,">
+
+  <rule id="100300" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="soc_module">\.+</field>
+    <description>SOC: evento de módulo da Central</description>
+  </rule>
+
+  <rule id="100301" level="12">
+    <if_sid>100300</if_sid>
+    <field name="soc_event">^email_encaminhamento_externo$</field>
+    <description>SOC E-mail: encaminhamento para fora da empresa em $(soc_target) - $(soc_detail)</description>
+    <mitre>
+      <id>T1114.003</id>
+    </mitre>
+    <group>soc_email,soc_bec,</group>
+  </rule>
+
+  <rule id="100302" level="12">
+    <if_sid>100300</if_sid>
+    <field name="soc_event">^email_filtro_suspeito$</field>
+    <description>SOC E-mail: filtro suspeito em $(soc_target) - $(soc_detail)</description>
+    <mitre>
+      <id>T1564.008</id>
+    </mitre>
+    <group>soc_email,soc_bec,</group>
+  </rule>
+
+  <rule id="100303" level="10">
+    <if_sid>100300</if_sid>
+    <field name="soc_event">^email_conta_nova$|^email_respondente_novo$</field>
+    <description>SOC E-mail: $(soc_event) em $(soc_target) - $(soc_detail)</description>
+    <group>soc_email,</group>
+  </rule>
+
+  <rule id="100304" level="5">
+    <if_sid>100300</if_sid>
+    <field name="soc_event">^email_conta_removida$|^email_mudanca$</field>
+    <description>SOC E-mail: $(soc_event) em $(soc_target) - $(soc_detail)</description>
+    <group>soc_email,</group>
+  </rule>
+
+  <rule id="100310" level="11">
+    <if_sid>100300</if_sid>
+    <field name="soc_event">^dominio_parecido$</field>
+    <description>SOC Domínios: domínio parecido com o da empresa detectado: $(soc_target) - $(soc_detail)</description>
+    <mitre>
+      <id>T1583.001</id>
+    </mitre>
+    <group>soc_phishing,</group>
+  </rule>
+
+  <rule id="100390" level="7">
+    <if_sid>100300</if_sid>
+    <field name="soc_event">^modulo_erro$</field>
+    <description>SOC: módulo $(soc_module) falhou - $(soc_detail)</description>
+    <group>soc_saude,</group>
+  </rule>
+
+</group>

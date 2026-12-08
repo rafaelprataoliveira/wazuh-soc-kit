@@ -1,0 +1,11 @@
+[Unit]
+Description=Auditoria das caixas de e-mail do cPanel a cada hora
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target

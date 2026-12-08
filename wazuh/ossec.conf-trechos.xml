@@ -1,0 +1,42 @@
+<!--
+  Trechos para colar em /var/ossec/etc/ossec.conf no SERVIDOR Wazuh,
+  dentro de <ossec_config> ... </ossec_config>. Depois: systemctl restart wazuh-manager
+  Troque os valores marcados com TROCAR.
+-->
+
+<!-- 1) Receber syslog do firewall/VPN e do antivírus/EDR.
+        allowed-ips: só o IP do firewall/console do antivírus. local_ip: IP deste servidor. -->
+<remote>
+  <connection>syslog</connection>
+  <port>514</port>
+  <protocol>udp</protocol>
+  <allowed-ips>TROCAR_IP_DO_FIREWALL/32</allowed-ips>
+  <local_ip>TROCAR_IP_DO_SERVIDOR_WAZUH</local_ip>
+</remote>
+
+<!-- 2) Enviar alertas nível >= 10 para a Central SOC (triagem com IA + notificação).
+        hook_url: endereço do serviço da Central. api_key: o mesmo valor de CENTRAL_TOKEN no .env da Central. -->
+<integration>
+  <name>custom-central-soc</name>
+  <hook_url>http://127.0.0.1:8800/api/wazuh/alert</hook_url>
+  <api_key>TROCAR_CENTRAL_TOKEN</api_key>
+  <level>10</level>
+  <alert_format>json</alert_format>
+</integration>
+
+<!-- 3) Ler os eventos gerados pelos módulos da Central (e-mail, domínios).
+        Use este bloco se a Central rodar no mesmo servidor do Wazuh.
+        Se rodar em outra máquina, coloque este bloco no ossec.conf do AGENTE dessa máquina. -->
+<localfile>
+  <log_format>json</log_format>
+  <location>/var/log/central-soc/events.json</location>
+</localfile>
+
+<!-- 4) SonicWall: usar o decoder deste kit (wazuh/decoders/soc_decoders.xml) no lugar do nativo.
+        Dentro do bloco <ruleset> que já existe no ossec.conf, acrescente: -->
+<!--
+<ruleset>
+  ...
+  <decoder_exclude>ruleset/decoders/0295-sonicwall_decoders.xml</decoder_exclude>
+</ruleset>
+-->

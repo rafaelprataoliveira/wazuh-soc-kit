@@ -1,0 +1,10 @@
+[Unit]
+Description=Monitor de domínios parecidos uma vez por dia
+
+[Timer]
+OnCalendar=*-*-* 07:15:00
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

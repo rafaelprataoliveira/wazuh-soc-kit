@@ -1,0 +1,15 @@
+[Unit]
+Description=Central SOC - módulo dominios
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=central
+Group=central
+WorkingDirectory=/opt/central-soc
+ExecStart=/opt/central-soc/.venv/bin/python -m central.run_modules dominios
+UMask=0027
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/central-soc/dados /var/log/central-soc
+PrivateTmp=true

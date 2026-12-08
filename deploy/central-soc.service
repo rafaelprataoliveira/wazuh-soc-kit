@@ -1,0 +1,20 @@
+[Unit]
+Description=Central SOC (API, triagem com IA e painel)
+After=network-online.target wazuh-manager.service
+Wants=network-online.target
+
+[Service]
+User=central
+Group=central
+WorkingDirectory=/opt/central-soc
+ExecStart=/opt/central-soc/.venv/bin/uvicorn central.server:app --host 127.0.0.1 --port 8800
+Restart=on-failure
+RestartSec=5
+UMask=0027
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/central-soc/dados /var/log/central-soc
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,71 @@
+<!--
+  Decoders do Wazuh SOC Kit
+  Copiar para: /var/ossec/etc/decoders/soc_decoders.xml (dono wazuh:wazuh, permissão 660)
+
+  SONICWALL: SUBSTITUI o decoder nativo 0295-sonicwall_decoders.xml, que fica excluído no ossec.conf:
+      <ruleset> ... <decoder_exclude>ruleset/decoders/0295-sonicwall_decoders.xml</decoder_exclude>
+  Motivo (visto com SonicOS 7, syslog no formato Default):
+    - o nativo não extrai o usuário (usr="...") nem o dstname/Category deste formato;
+    - os campos são encadeados com offset="after_regex": quando o log não tem src=IP:porta
+      (ex.: login de admin, "src=10.0.0.52::X0"), o srcip se perde.
+  Aqui cada campo é independente (pcre2 sem offset). Nome do decoder pai e o plugin iguais ao nativo,
+  para as regras nativas 4800-4851 continuarem valendo. O campo "id" recebe o m= (ID do evento).
+-->
+<decoder name="sonicwall">
+  <plugin_decoder>SonicWall_Decoder</plugin_decoder>
+  <prematch>^\<\d+>\s*id=\w+\s+sn=\w+\s+time="\.+"\s+fw=\S+ |^\s*id=\w+\s+sn=\w+\s+time="\.+"\s+fw=\S+ </prematch>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\bpri=(\d+)</regex>
+  <order>status</order>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\bm=(\d+)\s</regex>
+  <order>id</order>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\bmsg="([^"]*)"</regex>
+  <order>action</order>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\bsrc=(\d+\.\d+\.\d+\.\d+):(\d*)</regex>
+  <order>srcip, srcport</order>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\bdst=(\d+\.\d+\.\d+\.\d+):(\d*)</regex>
+  <order>dstip, dstport</order>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\bproto=(\S+)</regex>
+  <order>protocol</order>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\busr="([^"]*)"</regex>
+  <order>srcuser</order>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\bdstname=(\S+)</regex>
+  <order>dstname</order>
+</decoder>
+
+<decoder name="sonicwall-fields">
+  <parent>sonicwall</parent>
+  <regex type="pcre2">\bCategory="([^"]*)"</regex>
+  <order>Category</order>
+</decoder>
